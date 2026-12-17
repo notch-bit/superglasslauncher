@@ -28,6 +28,14 @@ class AppAdapter(private val ctx: Context) : BaseAdapter() {
     private var shown: List<AppEntry> = emptyList()
     private var query = ""
 
+    var showLabels: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyDataSetChanged()
+            }
+        }
+
     fun submit(list: List<AppEntry>) {
         all = list
         applyFilter()
@@ -59,6 +67,7 @@ class AppAdapter(private val ctx: Context) : BaseAdapter() {
         val app = shown[position]
         h.icon.setImageDrawable(app.icon)
         h.label.text = app.label
+        h.label.visibility = if (showLabels) View.VISIBLE else View.GONE
         return v
     }
 }

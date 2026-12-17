@@ -1,20 +1,29 @@
-# Glass Launcher
+# Glass Launcher  (v1.0.0, made by notch-bit)
 
 Lightweight launcher (no dependencies, no AndroidX) with a frosted-glass look.
 
-- Glass dock + search pill (translucent gradient and bright rim)
-- Swipe up (or tap the search pill) for the app drawer. On Android 12+ the drawer
-  uses real background blur; older phones or battery saver get a darker tint instead.
-- Long-press an app: add/remove from dock, app info, uninstall
-- Long-press empty home screen: wallpaper picker
+## Features
+- **Free-form home screen** (grid, default 4x6): app icons and widgets sit in any free cell.
+- **Drag and drop**: long-press an app in the drawer, the drawer slides away, drop it on the home
+  screen or the dock. Long-press anything on the home screen or dock to move it.
+  While dragging, drop targets appear at the top: **Remove**, **App info**, **Uninstall**.
+- **Widgets** (long-press empty space > Widgets): One UI-style Clock, Calendar and Battery cards,
+  plus any widget installed on the phone. No fixed clock any more: the clock is a widget you can
+  move, resize or delete.
+- **Resize a widget**: long-press it and drop it back in the same place. A frame with a dot
+  appears at the bottom-right corner; drag the dot. Tap elsewhere to finish.
+- **Long-press empty space** on the home screen: Wallpaper, Home screen settings, Widgets.
+- **Gestures**: double-tap empty space to turn the screen off (needs a one-time device-admin
+  permission, lock only), swipe up for the drawer, optional swipe down for notifications.
+- **App drawer**: search bar with a settings gear. Real background blur on Android 12+.
+- **Settings**: Home screen, Gestures, App drawer, Glass effect, About.
 
 ## Build the APK with GitHub
-1. Create a new GitHub repo and upload everything in this folder (keep `.github`).
-2. Open the **Actions** tab, then **Build APK**, then **Run workflow**. It also runs on every push.
-3. When it finishes, open the run and download **GlassLauncher-apk** under Artifacts.
-4. Unzip it and install `app-release.apk`, then press Home and choose Glass Launcher.
+1. Upload everything in this folder to a GitHub repo (keep `.github/workflows/build.yml`).
+2. Actions tab > **Build APK** > **Run workflow** (also runs on every push).
+3. Download **GlassLauncher-apk** from the finished run, unzip, install `app-release.apk`.
 
-## Tweaks (MainActivity.kt / res)
-- Blur strength: `dp(36)` in `setProgress`
-- Drawer darkness: `110` (blur) / `215` (no blur) in `setProgress`
-- Glass look: `res/drawable/glass_panel.xml`, `glass_pill.xml`
+## Notes
+- Turning off "Double tap to lock" removes the device-admin permission, so the app can be uninstalled normally.
+- If you are ever unable to uninstall: Settings > Security > Device admin apps > Glass Launcher > deactivate.
+- One home page, portrait only.
