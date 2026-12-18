@@ -8,6 +8,7 @@ import android.app.ActivityOptions
 import android.app.AlertDialog
 import android.app.admin.DevicePolicyManager
 import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.BroadcastReceiver
@@ -17,9 +18,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -77,7 +80,14 @@ class MainActivity : Activity() {
     private lateinit var home: View
     private lateinit var grid: HomeGrid
     private lateinit var dock: LinearLayout
-    private lateinit var searchPill: View
+    private lateinit var searchSlot: FrameLayout
+    private lateinit var searchBar: LinearLayout
+    private lateinit var sbHint: TextView
+    private lateinit var sbIcon: ImageView
+    private lateinit var sbMic: ImageView
+    private var searchWidgetView: View? = null
+    private var appliedSearchId = -2
+    private var pendingSearch = false
     private lateinit var drawer: View
     private lateinit var appGrid: GridView
     private lateinit var searchBox: EditText
@@ -110,6 +120,11 @@ class MainActivity : Activity() {
     private var lastY = 0f
     private var lastCell = intArrayOf(0, 0)
     private var pendingWidgetId = -1
+    private var homeBuilt = false
+    private var firstLoadDone = false
+    private var appsRequested = false
+    private var appliedIconKey = ""
+    private val heldItems = mutableListOf<HomeItem>()
 
     private val io = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
@@ -172,7 +187,11 @@ class MainActivity : Activity() {
         home = findViewById(R.id.home)
         grid = findViewById(R.id.home_grid)
         dock = findViewById(R.id.dock)
-        searchPill = findViewById(R.id.search_pill)
+        searchSlot = findViewById(R.id.search_slot)
+        searchBar = findViewById(R.id.search_bar)
+        sbHint = findViewById(R.id.sb_hint)
+        sbIcon = findViewById(R.id.sb_icon)
+        sbMic = findViewById(R.id.sb_mic)
         drawer = findViewById(R.id.drawer)
         appGrid = findViewById(R.id.grid)
         searchBox = findViewById(R.id.search_box)
@@ -215,7 +234,9 @@ class MainActivity : Activity() {
             true
         }
         findViewById<View>(R.id.settings_btn).setOnClickListener { openSettings(null) }
-        searchPill.setOnClickListener { openDrawer(true) }
+        searchBar.setOnClickListener { onSearchTap() }
+        searchBar.setOnLongClickListener { showSearchMenu(); true }
+        sbMic.setOnClickListener { onMicTap() }
 
         // ---- home grid
         grid.onChanged = { saveHome() }
@@ -244,7 +265,15 @@ class MainActivity : Activity() {
         registerReceiver(pkgReceiver, f)
 
         applySettings()
+        buildHome() // widgets show immediately; app icons join once the app list has loaded
         loadApps()
+
+        // First launch: try to replace the built-in bar with Google's own search widget (asks once)
+        val sp = prefs()
+        if (!sp.getBoolean("sb_auto_done", false) && sp.getInt("sb_widget_id", -1) == -1) {
+            sp.edit().putBoolean("sb_auto_done", true).apply()
+            handler.post { chooseGoogleSearchWidget(true) }
+        }
     }
 
     override fun onStart() {
@@ -295,7 +324,7 @@ class MainActivity : Activity() {
             }
             REQ_CONFIG -> {
                 val id = data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingWidgetId) ?: pendingWidgetId
-                if (resultCode == RESULT_OK && id != -1) addSystemWidgetItem(id) else discardPending()
+                if (resultCode == RESULT_OK && id != -1) finishWidget(id) else discardPending()
             }
         }
     }
@@ -318,7 +347,8 @@ class MainActivity : Activity() {
         grid.cols = cols
         grid.rows = rows
 
-        searchPill.visibility = if (p.getBoolean("show_search", true)) View.VISIBLE else View.GONE
+        searchSlot.visibility = if (p.getBoolean("show_search", true)) View.VISIBLE else View.GONE
+        applySearchBar(p)
         dock.visibility = if (p.getBoolean("show_dock", true)) View.VISIBLE else View.GONE
         lockLayout = p.getBoolean("lock_layout", false)
         doubleTapLock = p.getBoolean("double_tap_lock", false)
@@ -333,7 +363,9 @@ class MainActivity : Activity() {
         tintBlur = intArrayOf(70, 110, 150)[t]
         tintFlat = intArrayOf(170, 215, 235)[t]
 
-        if (gridChanged && allApps.isNotEmpty()) buildHome()
+        if (gridChanged && homeBuilt) buildHome()
+        val iconKey = (p.getString("icon_pack", "") ?: "") + "|" + p.getBoolean("icon_fallback", true)
+        if (appsRequested && iconKey != appliedIconKey) loadApps()
         if (drawerOpen) {
             useBlur = blurAvailable()
             setProgress(progress)
@@ -353,26 +385,37 @@ class MainActivity : Activity() {
 
     private fun loadApps() {
         if (io.isShutdown) return
+        val p = prefs()
+        val packPkg = p.getString("icon_pack", "") ?: ""
+        val fallback = p.getBoolean("icon_fallback", true)
+        appsRequested = true
+        appliedIconKey = "$packPkg|$fallback"
         io.execute {
             val pm = packageManager
+            val pack = if (packPkg.isNotEmpty()) IconPack.load(this, packPkg) else null
             val q = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             val list = pm.queryIntentActivities(q, 0)
                 .filter { it.activityInfo.packageName != packageName }
                 .map {
                     val ai = it.activityInfo
-                    AppEntry(
-                        it.loadLabel(pm).toString(),
-                        ai.packageName,
-                        ComponentName(ai.packageName, ai.name),
-                        it.loadIcon(pm)
-                    )
+                    val cn = ComponentName(ai.packageName, ai.name)
+                    val original = it.loadIcon(pm)
+                    val icon = if (pack == null) original
+                    else pack.lookup(cn) ?: pack.wrap(original, cn.flattenToString(), fallback)
+                    AppEntry(it.loadLabel(pm).toString(), ai.packageName, cn, icon)
                 }
                 .sortedBy { it.key }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
+                if (packPkg.isNotEmpty() && pack == null) toast("That icon pack isn't supported")
                 allApps = list
                 adapter.submit(list)
-                buildHome()
+                if (!firstLoadDone) {
+                    firstLoadDone = true
+                    addHeldApps()
+                } else {
+                    buildHome()
+                }
                 rebuildDock()
             }
         }
@@ -401,13 +444,21 @@ class MainActivity : Activity() {
     private fun defaultItems(): MutableList<HomeItem> =
         mutableListOf(HomeItem(HomeItem.newId(), HomeItem.BUILTIN, "clock", 0, 0, 4, 2))
 
-    /** Rebuild every home view from the saved layout (items that no longer fit or exist are dropped). */
+    /**
+     * Rebuild every home view from the saved layout. Widgets are placed right away; app icons are
+     * held until the app list has loaded, so nothing is lost and the clock never waits for it.
+     */
     private fun buildHome() {
         grid.clearItems()
+        heldItems.clear()
         val saved = Store.loadItems(this) ?: defaultItems()
         for (item in saved) {
             item.sx = item.sx.coerceIn(1, grid.cols)
             item.sy = item.sy.coerceIn(1, grid.rows)
+            if (item.type == HomeItem.APP && !firstLoadDone) {
+                heldItems.add(item)
+                continue
+            }
             val spot = grid.findSpot(
                 item.cx.coerceIn(0, grid.cols - item.sx),
                 item.cy.coerceIn(0, grid.rows - item.sy),
@@ -427,11 +478,30 @@ class MainActivity : Activity() {
             item.cy = spot[1]
             grid.addItem(view, item)
         }
+        homeBuilt = true
+        saveHome()
+    }
+
+    /** First app load finished: add the app icons that were waiting, leaving widgets untouched. */
+    private fun addHeldApps() {
+        val held = heldItems.toList()
+        heldItems.clear()
+        for (item in held) {
+            val view = viewFor(item) ?: continue
+            val spot = grid.findSpot(
+                item.cx.coerceIn(0, grid.cols - item.sx),
+                item.cy.coerceIn(0, grid.rows - item.sy),
+                item.sx, item.sy, null
+            ) ?: continue
+            item.cx = spot[0]
+            item.cy = spot[1]
+            grid.addItem(view, item)
+        }
         saveHome()
     }
 
     private fun saveHome() {
-        Store.saveItems(this, grid.items())
+        Store.saveItems(this, grid.items() + heldItems)
     }
 
     private fun viewFor(item: HomeItem): View? {
@@ -470,16 +540,7 @@ class MainActivity : Activity() {
         }
         return try {
             val hv = host.createView(this, id, info)
-            hv.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
-                val d = resources.displayMetrics.density
-                val w = ((r - l) / d).toInt()
-                val h = ((b - t) / d).toInt()
-                val key = "$w x $h"
-                if (hv.tag != key) {
-                    hv.tag = key
-                    hv.updateAppWidgetSize(null, w, h, w, h)
-                }
-            }
+            trackSize(hv)
             hv
         } catch (e: Exception) {
             null
@@ -814,7 +875,16 @@ class MainActivity : Activity() {
                 // fall through and add without configuring
             }
         }
-        addSystemWidgetItem(id)
+        finishWidget(id)
+    }
+
+    private fun finishWidget(id: Int) {
+        if (pendingSearch) {
+            pendingSearch = false
+            setSearchWidget(id)
+        } else {
+            addSystemWidgetItem(id)
+        }
     }
 
     private fun addSystemWidgetItem(id: Int) {
@@ -845,6 +915,7 @@ class MainActivity : Activity() {
     }
 
     private fun discardPending() {
+        pendingSearch = false
         if (pendingWidgetId != -1) {
             try { host.deleteAppWidgetId(pendingWidgetId) } catch (e: Exception) { }
             pendingWidgetId = -1
@@ -861,18 +932,44 @@ class MainActivity : Activity() {
     }
 
     private fun showHomeMenu(x: Float, y: Float) {
+        showPopup(
+            x, y,
+            listOf(
+                "Wallpaper" to { openWallpaperPicker() },
+                "Home screen settings" to { openSettings("home") },
+                "Widgets" to { showWidgetPicker() }
+            )
+        )
+    }
+
+    private fun showSearchMenu() {
+        searchSlot.getLocationOnScreen(loc)
+        val x = loc[0] + searchSlot.width / 2f
+        val y = loc[1].toFloat()
+        val entries = mutableListOf<Pair<String, () -> Unit>>(
+            "Customize search bar" to { openSettings("search") }
+        )
+        if (prefs().getInt("sb_widget_id", -1) != -1) {
+            entries.add("Use built-in search bar" to { removeSearchWidget() })
+        } else {
+            entries.add("Use Google search widget" to { chooseGoogleSearchWidget() })
+        }
+        showPopup(x, y, entries)
+    }
+
+    private fun showPopup(x: Float, y: Float, entries: List<Pair<String, () -> Unit>>) {
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
         box.setBackgroundResource(R.drawable.glass_popup)
         box.setPadding(dp(6), dp(6), dp(6), dp(6))
 
-        val pw = PopupWindow(box, dp(230), WRAP_CONTENT, true)
+        val pw = PopupWindow(box, dp(240), WRAP_CONTENT, true)
         pw.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         pw.elevation = dp(10).toFloat()
 
-        fun entry(label: String, action: () -> Unit) {
+        for (entry in entries) {
             val t = TextView(this)
-            t.text = label
+            t.text = entry.first
             t.setTextColor(Color.WHITE)
             t.textSize = 15f
             t.gravity = Gravity.CENTER_VERTICAL
@@ -881,17 +978,14 @@ class MainActivity : Activity() {
             t.isClickable = true
             t.setOnClickListener {
                 pw.dismiss()
-                action()
+                entry.second.invoke()
             }
             box.addView(t, LinearLayout.LayoutParams(MATCH_PARENT, dp(48)))
         }
-        entry("Wallpaper") { openWallpaperPicker() }
-        entry("Home screen settings") { openSettings("home") }
-        entry("Widgets") { showWidgetPicker() }
 
         box.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         val sw = resources.displayMetrics.widthPixels
-        val px = (x - dp(115)).toInt().coerceIn(dp(8), sw - dp(238))
+        val px = (x - dp(120)).toInt().coerceIn(dp(8), sw - dp(248))
         val h = box.measuredHeight
         val py = (if (y - h - dp(24) > dp(60)) y - h - dp(24) else y + dp(24)).toInt()
         pw.showAtLocation(root, Gravity.NO_GRAVITY, px, py)
@@ -985,6 +1079,153 @@ class MainActivity : Activity() {
     private fun appGridAtTop(): Boolean {
         if (appGrid.childCount == 0) return true
         return appGrid.firstVisiblePosition == 0 && appGrid.getChildAt(0).top >= appGrid.paddingTop
+    }
+
+    // ============================================================= search bar
+
+    /** Applies the customisable built-in bar: shape, colour, opacity, height, mic, hint. */
+    private fun applySearchBar(p: SharedPreferences) {
+        val shape = p.getInt("sb_shape", 0).coerceIn(0, 2)
+        val colorMode = p.getInt("sb_color", 0).coerceIn(0, 2)
+        val mult = floatArrayOf(1f, 0.75f, 0.5f)[p.getInt("sb_opacity", 0).coerceIn(0, 2)]
+
+        val bg = GradientDrawable()
+        bg.cornerRadius = dp(intArrayOf(100, 18, 6)[shape]).toFloat()
+        val fg: Int
+        when (colorMode) {
+            1 -> { // white
+                bg.setColor(Color.argb((235 * mult).toInt(), 255, 255, 255))
+                bg.setStroke(dp(1), Color.argb((50 * mult).toInt(), 0, 0, 0))
+                fg = Color.rgb(60, 64, 67)
+            }
+            2 -> { // dark
+                bg.setColor(Color.argb((150 * mult).toInt(), 14, 16, 24))
+                bg.setStroke(dp(1), Color.argb((110 * mult).toInt(), 255, 255, 255))
+                fg = Color.argb(235, 255, 255, 255)
+            }
+            else -> { // glass
+                bg.orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                bg.colors = intArrayOf(
+                    Color.argb((64 * mult).toInt(), 255, 255, 255),
+                    Color.argb((20 * mult).toInt(), 255, 255, 255)
+                )
+                bg.setStroke(dp(1), Color.argb((110 * mult).toInt(), 255, 255, 255))
+                fg = Color.argb(225, 255, 255, 255)
+            }
+        }
+        searchBar.background = bg
+        searchBar.layoutParams.height = dp(p.getInt("sb_height", 52))
+        searchBar.requestLayout()
+        sbHint.text = p.getString("sb_hint", "Search")
+        sbHint.setTextColor(fg)
+        sbIcon.setColorFilter(fg)
+        sbMic.setColorFilter(fg)
+        sbMic.visibility = if (p.getBoolean("sb_mic", true)) View.VISIBLE else View.GONE
+        applySearchWidget()
+    }
+
+    private fun onSearchTap() {
+        val engine = prefs().getInt("sb_engine", 0)
+        if (engine == 3) {
+            openDrawer(true)
+            return
+        }
+        if (engine == 0) {
+            val g = packageManager.getLaunchIntentForPackage("com.google.android.googlequicksearchbox")
+            if (g != null) {
+                g.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                safeStart(g)
+                return
+            }
+        }
+        val urls = arrayOf("https://www.google.com", "https://duckduckgo.com", "https://www.bing.com")
+        safeStart(Intent(Intent.ACTION_VIEW, Uri.parse(urls[engine.coerceIn(0, 2)])))
+    }
+
+    private fun onMicTap() {
+        try {
+            startActivity(Intent(Intent.ACTION_VOICE_COMMAND).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            toast("No voice search available")
+        }
+    }
+
+    /** Keeps an AppWidgetHostView told how big it is (dp), so widgets can pick the right layout. */
+    private fun trackSize(hv: AppWidgetHostView) {
+        hv.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
+            val d = resources.displayMetrics.density
+            val w = ((r - l) / d).toInt()
+            val h = ((b - t) / d).toInt()
+            val key = "$w x $h"
+            if (hv.tag != key) {
+                hv.tag = key
+                hv.updateAppWidgetSize(null, w, h, w, h)
+            }
+        }
+    }
+
+    /** Shows Google's own Search widget in the slot (if chosen), otherwise the built-in bar. */
+    private fun applySearchWidget() {
+        val id = prefs().getInt("sb_widget_id", -1)
+        if (id == appliedSearchId) return
+        appliedSearchId = id
+        searchWidgetView?.let { searchSlot.removeView(it) }
+        searchWidgetView = null
+        searchBar.visibility = View.VISIBLE
+        if (id == -1) return
+        val info = awm.getAppWidgetInfo(id)
+        if (info == null) {
+            prefs().edit().remove("sb_widget_id").apply()
+            appliedSearchId = -1
+            return
+        }
+        try {
+            val hv = host.createView(this, id, info)
+            trackSize(hv)
+            val frame = ItemFrame(this) { showSearchMenu() }
+            frame.addView(hv, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            searchSlot.addView(frame, FrameLayout.LayoutParams(MATCH_PARENT, maxOf(dp(56), info.minHeight)))
+            searchWidgetView = frame
+            searchBar.visibility = View.GONE
+        } catch (e: Exception) {
+            // keep the built-in bar
+        }
+    }
+
+    private fun chooseGoogleSearchWidget(silent: Boolean = false) {
+        val pm = packageManager
+        val info = awm.installedProviders.firstOrNull {
+            it.provider.packageName == "com.google.android.googlequicksearchbox" &&
+                it.loadLabel(pm).contains("search", ignoreCase = true)
+        }
+        if (info == null) {
+            if (!silent) toast("Google search widget not found. Install or update the Google app.")
+            return
+        }
+        pendingSearch = true
+        addSystemWidget(info)
+    }
+
+    private fun setSearchWidget(id: Int) {
+        val old = prefs().getInt("sb_widget_id", -1)
+        if (old != -1 && old != id) {
+            try { host.deleteAppWidgetId(old) } catch (e: Exception) { }
+        }
+        prefs().edit().putInt("sb_widget_id", id).putBoolean("show_search", true).apply()
+        pendingWidgetId = -1
+        appliedSearchId = -2
+        searchSlot.visibility = View.VISIBLE
+        applySearchWidget()
+    }
+
+    private fun removeSearchWidget() {
+        val old = prefs().getInt("sb_widget_id", -1)
+        if (old != -1) {
+            try { host.deleteAppWidgetId(old) } catch (e: Exception) { }
+        }
+        prefs().edit().remove("sb_widget_id").apply()
+        appliedSearchId = -2
+        applySearchWidget()
     }
 
     // ================================================================ helpers

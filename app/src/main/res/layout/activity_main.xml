@@ -19,21 +19,6 @@
             android:paddingStart="8dp"
             android:paddingEnd="8dp" />
 
-        <TextView
-            android:id="@+id/search_pill"
-            android:layout_width="match_parent"
-            android:layout_height="52dp"
-            android:layout_marginStart="24dp"
-            android:layout_marginTop="4dp"
-            android:layout_marginEnd="24dp"
-            android:layout_marginBottom="12dp"
-            android:background="@drawable/glass_pill"
-            android:clickable="true"
-            android:gravity="center_vertical"
-            android:paddingStart="22dp"
-            android:text="Search apps"
-            android:textColor="#B3FFFFFF"
-            android:textSize="15sp" />
 
         <LinearLayout
             android:id="@+id/dock"
@@ -41,11 +26,60 @@
             android:layout_height="84dp"
             android:layout_marginStart="16dp"
             android:layout_marginEnd="16dp"
-            android:layout_marginBottom="20dp"
+            android:layout_marginBottom="10dp"
             android:background="@drawable/glass_panel"
             android:gravity="center"
             android:orientation="horizontal"
             android:padding="10dp" />
+
+        <!-- Search bar lives under the dock. Holds the built-in bar, or Google's Search widget. -->
+        <FrameLayout
+            android:id="@+id/search_slot"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="16dp"
+            android:layout_marginBottom="16dp">
+
+            <LinearLayout
+                android:id="@+id/search_bar"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:clickable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="18dp"
+                android:paddingEnd="8dp">
+
+                <ImageView
+                    android:id="@+id/sb_icon"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:contentDescription="Search"
+                    android:src="@drawable/ic_search" />
+
+                <TextView
+                    android:id="@+id/sb_hint"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="Search"
+                    android:textSize="16sp" />
+
+                <ImageView
+                    android:id="@+id/sb_mic"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:clickable="true"
+                    android:contentDescription="Voice search"
+                    android:padding="9dp"
+                    android:src="@drawable/ic_mic" />
+            </LinearLayout>
+        </FrameLayout>
+
     </LinearLayout>
 
     <!-- Shown only while dragging: Remove / App info / Uninstall drop targets -->

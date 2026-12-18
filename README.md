@@ -15,6 +15,12 @@ Lightweight launcher (no dependencies, no AndroidX) with a frosted-glass look.
 - **Long-press empty space** on the home screen: Wallpaper, Home screen settings, Widgets.
 - **Gestures**: double-tap empty space to turn the screen off (needs a one-time device-admin
   permission, lock only), swipe up for the drawer, optional swipe down for notifications.
+- **Search bar under the dock**: on first launch the launcher tries to use Google's own Search
+  widget (customise it in the Google app). Long-press the bar to customise the built-in bar
+  (shape, colour, opacity, hint, mic) or to switch between the two.
+- **Icon packs**: Settings > Icons. Works with ADW, Nova, Apex and GO-style icon packs
+  (they appear in the list once installed). Apps a pack doesn't cover can get the pack's
+  backgrounds, or keep their original icon.
 - **App drawer**: search bar with a settings gear. Real background blur on Android 12+.
 - **Settings**: Home screen, Gestures, App drawer, Glass effect, About.
 

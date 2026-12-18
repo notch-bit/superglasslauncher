@@ -38,7 +38,11 @@ object Builtin {
     }
 }
 
-/** Digital clock + date. Text scales with the widget size, so resizing it just works. */
+/**
+ * Digital clock + day/date. Text scales with the widget size. Sizes are only recomputed from a
+ * real layout (tiny or empty sizes seen right after unlock are ignored), and the time, day and
+ * date are never hidden.
+ */
 class ClockWidget(ctx: Context) : LinearLayout(ctx) {
     private val time = TextClock(ctx)
     private val date = TextClock(ctx)
@@ -54,10 +58,15 @@ class ClockWidget(ctx: Context) : LinearLayout(ctx) {
         time.setTextColor(Color.WHITE)
         time.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
         time.includeFontPadding = false
+        time.maxLines = 1
+        time.setTextSize(TypedValue.COMPLEX_UNIT_PX, 52 * d)
 
         date.format12Hour = "EEEE, d MMMM"
         date.format24Hour = "EEEE, d MMMM"
         date.setTextColor(Color.argb(230, 255, 255, 255))
+        date.includeFontPadding = false
+        date.maxLines = 1
+        date.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15 * d)
 
         addView(time, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         addView(date, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
@@ -65,10 +74,10 @@ class ClockWidget(ctx: Context) : LinearLayout(ctx) {
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         super.onSizeChanged(w, h, ow, oh)
-        val t = min(h * 0.40f, w * 0.26f)
-        time.setTextSize(TypedValue.COMPLEX_UNIT_PX, max(t, 14 * d))
-        date.setTextSize(TypedValue.COMPLEX_UNIT_PX, max(t * 0.26f, 12 * d))
-        date.visibility = if (h < 84 * d) GONE else VISIBLE
+        if (w < 48 * d || h < 32 * d) return // transient layout: keep the last good sizes
+        val t = min(h * 0.46f, w * 0.26f)
+        time.setTextSize(TypedValue.COMPLEX_UNIT_PX, max(t, 20 * d))
+        date.setTextSize(TypedValue.COMPLEX_UNIT_PX, max(t * 0.28f, 12 * d))
     }
 }
 
@@ -89,16 +98,21 @@ class CalendarWidget(ctx: Context) : LinearLayout(ctx) {
         weekday.setAllCaps(true)
         weekday.setTextColor(Color.rgb(255, 107, 107))
         weekday.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        weekday.includeFontPadding = false
+        weekday.setTextSize(TypedValue.COMPLEX_UNIT_PX, 13 * d)
 
         day.format12Hour = "d"
         day.format24Hour = "d"
         day.setTextColor(Color.WHITE)
         day.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
         day.includeFontPadding = false
+        day.setTextSize(TypedValue.COMPLEX_UNIT_PX, 44 * d)
 
         month.format12Hour = "MMMM"
         month.format24Hour = "MMMM"
         month.setTextColor(Color.argb(230, 255, 255, 255))
+        month.includeFontPadding = false
+        month.setTextSize(TypedValue.COMPLEX_UNIT_PX, 13 * d)
 
         addView(weekday, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         addView(day, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
@@ -107,11 +121,11 @@ class CalendarWidget(ctx: Context) : LinearLayout(ctx) {
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         super.onSizeChanged(w, h, ow, oh)
-        val big = min(h * 0.42f, w * 0.42f)
+        if (w < 48 * d || h < 32 * d) return
+        val big = min(h * 0.40f, w * 0.40f)
         day.setTextSize(TypedValue.COMPLEX_UNIT_PX, max(big, 18 * d))
-        weekday.setTextSize(TypedValue.COMPLEX_UNIT_PX, max(big * 0.28f, 11 * d))
-        month.setTextSize(TypedValue.COMPLEX_UNIT_PX, max(big * 0.26f, 11 * d))
-        month.visibility = if (h < 90 * d) GONE else VISIBLE
+        weekday.setTextSize(TypedValue.COMPLEX_UNIT_PX, max(big * 0.28f, 10 * d))
+        month.setTextSize(TypedValue.COMPLEX_UNIT_PX, max(big * 0.26f, 10 * d))
     }
 }
 
