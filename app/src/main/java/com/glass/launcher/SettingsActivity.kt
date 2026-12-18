@@ -1,5 +1,7 @@
 package com.glass.launcher
 
+import android.widget.FrameLayout
+import android.graphics.drawable.GradientDrawable
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.admin.DevicePolicyManager
@@ -172,9 +174,12 @@ class SettingsActivity : Activity() {
             }
             "glass" -> {
                 title.text = "Glass effect"
+                stylePicker()
                 choice("Blur strength", "blur_level", 2, arrayOf("Off", "Low", "Medium", "High"), intArrayOf(0, 1, 2, 3))
-                choice("Drawer tint", "tint_level", 1, arrayOf("Light", "Medium", "Dark"), intArrayOf(0, 1, 2))
-                info("Note", "Real blur needs Android 12 or newer with window blur enabled. Otherwise a darker tint is used.")
+                info(
+                    "About the styles",
+                    "Clear: almost see-through with a crisp edge. Frost: light milky glass. Foggy: thick, misty glass with extra blur. Real blur needs Android 12+ with window blur on."
+                )
             }
             "about" -> {
                 title.text = "About"
@@ -207,6 +212,45 @@ class SettingsActivity : Activity() {
                 render()
             }
             .show()
+    }
+
+    /** Three tappable previews of the glass styles over a colourful backdrop. */
+    private fun stylePicker() {
+        val cur = Glass.style(this)
+        val names = arrayOf("Clear", "Frost", "Foggy")
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.HORIZONTAL
+        for (i in 0..2) {
+            val cell = FrameLayout(this)
+            val back = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(255, 138, 91), Color.rgb(123, 91, 255))
+            )
+            back.cornerRadius = dp(20).toFloat()
+            if (i == cur) back.setStroke(dp(3), Color.WHITE)
+            cell.background = back
+
+            val g = TextView(this)
+            g.text = names[i]
+            g.gravity = Gravity.CENTER
+            g.setTextColor(Color.WHITE)
+            g.textSize = 14f
+            g.background = Glass.make(this, 16f, false, i)
+            val glp = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
+            glp.setMargins(dp(10), dp(10), dp(10), dp(10))
+            cell.addView(g, glp)
+
+            cell.setOnClickListener {
+                prefs().edit().putInt("glass_style", i).apply()
+                render()
+            }
+            val lp = LinearLayout.LayoutParams(0, dp(96), 1f)
+            if (i < 2) lp.marginEnd = dp(10)
+            box.addView(cell, lp)
+        }
+        val blp = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        blp.bottomMargin = dp(10)
+        content.addView(box, blp)
     }
 
     private fun guardLock(on: Boolean): Boolean {
@@ -269,7 +313,7 @@ class SettingsActivity : Activity() {
         r.orientation = LinearLayout.HORIZONTAL
         r.gravity = Gravity.CENTER_VERTICAL
         r.setPadding(dp(18), dp(14), dp(18), dp(14))
-        r.setBackgroundResource(R.drawable.glass_row)
+        r.background = Glass.make(this, 20f)
 
         val texts = LinearLayout(this)
         texts.orientation = LinearLayout.VERTICAL

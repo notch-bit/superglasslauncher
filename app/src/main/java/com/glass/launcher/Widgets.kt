@@ -51,7 +51,7 @@ class ClockWidget(ctx: Context) : LinearLayout(ctx) {
     init {
         orientation = VERTICAL
         gravity = Gravity.CENTER
-        setBackgroundResource(R.drawable.glass_widget)
+        background = Glass.make(ctx, 28f, true)
 
         time.format12Hour = "h:mm"
         time.format24Hour = "HH:mm"
@@ -91,7 +91,7 @@ class CalendarWidget(ctx: Context) : LinearLayout(ctx) {
     init {
         orientation = VERTICAL
         gravity = Gravity.CENTER
-        setBackgroundResource(R.drawable.glass_widget)
+        background = Glass.make(ctx, 28f, true)
 
         weekday.format12Hour = "EEE"
         weekday.format24Hour = "EEE"
@@ -151,7 +151,10 @@ class BatteryWidget(ctx: Context) : View(ctx) {
     }
 
     init {
-        setBackgroundResource(R.drawable.glass_widget)
+        background = Glass.make(ctx, 28f, true)
+        // show the real level even before the view is attached (e.g. in the widget picker preview)
+        val sticky = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        if (sticky != null) update(sticky)
     }
 
     private fun update(i: Intent) {

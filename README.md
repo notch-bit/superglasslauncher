@@ -15,6 +15,10 @@ Lightweight launcher (no dependencies, no AndroidX) with a frosted-glass look.
 - **Long-press empty space** on the home screen: Wallpaper, Home screen settings, Widgets.
 - **Gestures**: double-tap empty space to turn the screen off (needs a one-time device-admin
   permission, lock only), swipe up for the drawer, optional swipe down for notifications.
+- **Three glass styles** (Settings > Glass effect): **Clear** (almost see-through, crisp edge),
+  **Frost** (light milky glass) and **Foggy** (thick, misty, extra blur). Applies to the dock,
+  widgets, search bar, drawer and settings.
+- **Widget picker with previews**: each widget shows its name, source app and a preview underneath.
 - **Search bar under the dock**: on first launch the launcher tries to use Google's own Search
   widget (customise it in the Google app). Long-press the bar to customise the built-in bar
   (shape, colour, opacity, hint, mic) or to switch between the two.

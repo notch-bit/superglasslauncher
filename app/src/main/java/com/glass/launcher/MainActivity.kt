@@ -1,5 +1,9 @@
 package com.glass.launcher
 
+import android.widget.ScrollView
+import android.graphics.drawable.Drawable
+import android.graphics.Canvas
+import android.graphics.Bitmap
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
@@ -124,6 +128,7 @@ class MainActivity : Activity() {
     private var firstLoadDone = false
     private var appsRequested = false
     private var appliedIconKey = ""
+    private var appliedGlass = -1
     private val heldItems = mutableListOf<HomeItem>()
 
     private val io = Executors.newSingleThreadExecutor()
@@ -358,12 +363,21 @@ class MainActivity : Activity() {
         val dc = p.getInt("drawer_cols", 0)
         appGrid.numColumns = if (dc == 0) (resources.displayMetrics.widthPixels / dp(88)).coerceIn(4, 8) else dc
 
-        blurDp = intArrayOf(0, 16, 36, 60)[p.getInt("blur_level", 2).coerceIn(0, 3)]
-        val t = p.getInt("tint_level", 1).coerceIn(0, 2)
-        tintBlur = intArrayOf(70, 110, 150)[t]
-        tintFlat = intArrayOf(170, 215, 235)[t]
+        // glass style (Clear / Frost / Foggy) sets how strong the drawer blur and tint are
+        val gs = Glass.style(this)
+        val factor = floatArrayOf(0.6f, 1f, 1.5f)[gs]
+        blurDp = (intArrayOf(0, 16, 36, 60)[p.getInt("blur_level", 2).coerceIn(0, 3)] * factor).toInt()
+        tintBlur = intArrayOf(40, 110, 150)[gs]
+        tintFlat = intArrayOf(150, 215, 235)[gs]
 
-        if (gridChanged && homeBuilt) buildHome()
+        val styleChanged = gs != appliedGlass
+        if (styleChanged) {
+            appliedGlass = gs
+            dock.background = Glass.make(this, 30f)
+            searchBox.background = Glass.make(this, 100f)
+            findViewById<View>(R.id.settings_btn).background = Glass.make(this, 100f)
+        }
+        if ((gridChanged || styleChanged) && homeBuilt) buildHome()
         val iconKey = (p.getString("icon_pack", "") ?: "") + "|" + p.getBoolean("icon_fallback", true)
         if (appsRequested && iconKey != appliedIconKey) loadApps()
         if (drawerOpen) {
@@ -798,17 +812,114 @@ class MainActivity : Activity() {
         }
         val pm = packageManager
         val providers = awm.installedProviders.sortedBy { it.loadLabel(pm).lowercase() }
-        val labels = ArrayList<String>()
-        for (b in Builtin.all) labels.add("${b.label}  ·  Glass Launcher")
-        for (pi in providers) labels.add("${appLabel(pi.provider.packageName)}  ·  ${pi.loadLabel(pm)}")
+        val exec = Executors.newFixedThreadPool(2)
 
-        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+        val list = LinearLayout(this)
+        list.orientation = LinearLayout.VERTICAL
+        list.setPadding(dp(14), dp(4), dp(14), dp(14))
+        val scroll = ScrollView(this)
+        scroll.addView(list, MATCH_PARENT, WRAP_CONTENT)
+
+        val dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle("Widgets")
-            .setItems(labels.toTypedArray()) { _, which ->
-                if (which < Builtin.all.size) addBuiltinWidget(Builtin.all[which])
-                else addSystemWidget(providers[which - Builtin.all.size])
+            .setView(scroll)
+            .setOnDismissListener { exec.shutdownNow() }
+            .create()
+
+        // One card per widget: name, source app, then its preview underneath.
+        fun addRow(name: String, sub: String, onPick: () -> Unit): ImageView {
+            val card = LinearLayout(this)
+            card.orientation = LinearLayout.VERTICAL
+            card.background = Glass.make(this, 20f)
+            card.setPadding(dp(14), dp(12), dp(14), dp(14))
+            card.isClickable = true
+            card.setOnClickListener {
+                dialog.dismiss()
+                onPick()
             }
-            .show()
+
+            val t = TextView(this)
+            t.text = name
+            t.setTextColor(Color.WHITE)
+            t.textSize = 15f
+            t.maxLines = 1
+            card.addView(t, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+            val s = TextView(this)
+            s.text = sub
+            s.setTextColor(Color.argb(170, 255, 255, 255))
+            s.textSize = 12f
+            s.maxLines = 1
+            card.addView(s, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+            val iv = ImageView(this)
+            iv.adjustViewBounds = true
+            iv.maxHeight = dp(150)
+            iv.scaleType = ImageView.ScaleType.FIT_START
+            iv.setPadding(dp(10), dp(10), dp(10), dp(10))
+            val back = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(107, 122, 153), Color.rgb(74, 86, 117))
+            )
+            back.cornerRadius = dp(16).toFloat()
+            iv.background = back
+            val ilp = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+            ilp.topMargin = dp(10)
+            card.addView(iv, ilp)
+
+            val lp = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+            lp.bottomMargin = dp(10)
+            list.addView(card, lp)
+            return iv
+        }
+
+        for (b in Builtin.all) {
+            val iv = addRow(b.label, "Glass Launcher") { addBuiltinWidget(b) }
+            val size = if (b.key == "clock") Pair(300, 120) else Pair(140, 140)
+            iv.setImageBitmap(renderView(Builtin.create(this, b.key), dp(size.first), dp(size.second)))
+        }
+        for (pi in providers) {
+            val iv = addRow(pi.loadLabel(pm), appLabel(pi.provider.packageName)) { addSystemWidget(pi) }
+            exec.execute {
+                val d = try { pi.loadPreviewImage(this, 0) } catch (e: Exception) { null }
+                runOnUiThread { if (dialog.isShowing) showProviderPreview(iv, pi, d) }
+            }
+        }
+        dialog.show()
+    }
+
+    /** The widget's own preview image; for newer widgets that only ship a preview layout, inflate that. */
+    private fun showProviderPreview(iv: ImageView, pi: AppWidgetProviderInfo, d: Drawable?) {
+        if (d != null) {
+            iv.setImageDrawable(d)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 31 && pi.previewLayout != 0) {
+            try {
+                val pctx = createPackageContext(pi.provider.packageName, 0)
+                val v = LayoutInflater.from(pctx).inflate(pi.previewLayout, null)
+                val w = if (pi.minWidth > 0) pi.minWidth else dp(160)
+                val h = if (pi.minHeight > 0) pi.minHeight else dp(80)
+                iv.setImageBitmap(renderView(v, w, h))
+                return
+            } catch (e: Exception) {
+                // fall back to the icon below
+            }
+        }
+        try { iv.setImageDrawable(pi.loadIcon(this, 0)) } catch (e: Exception) { }
+    }
+
+    /** Draws a view that isn't on screen into a bitmap (used for widget previews). */
+    private fun renderView(v: View, wPx: Int, hPx: Int): Bitmap {
+        val ws = View.MeasureSpec.makeMeasureSpec(wPx, View.MeasureSpec.EXACTLY)
+        val hs = View.MeasureSpec.makeMeasureSpec(hPx, View.MeasureSpec.EXACTLY)
+        v.measure(ws, hs)
+        v.layout(0, 0, wPx, hPx)
+        v.measure(ws, hs) // second pass: text sizes are set in onSizeChanged
+        v.layout(0, 0, wPx, hPx)
+        val b = Bitmap.createBitmap(wPx, hPx, Bitmap.Config.ARGB_8888)
+        v.draw(Canvas(b))
+        return b
     }
 
     private fun appLabel(pkg: String): String = try {
@@ -1105,11 +1216,12 @@ class MainActivity : Activity() {
             }
             else -> { // glass
                 bg.orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                val gp = Glass.params(this)
                 bg.colors = intArrayOf(
-                    Color.argb((64 * mult).toInt(), 255, 255, 255),
-                    Color.argb((20 * mult).toInt(), 255, 255, 255)
+                    Color.argb((gp.top * mult).toInt(), 255, 255, 255),
+                    Color.argb((gp.bottom * mult).toInt(), 255, 255, 255)
                 )
-                bg.setStroke(dp(1), Color.argb((110 * mult).toInt(), 255, 255, 255))
+                bg.setStroke(dp(1), Color.argb((gp.rim * mult).toInt(), 255, 255, 255))
                 fg = Color.argb(225, 255, 255, 255)
             }
         }
